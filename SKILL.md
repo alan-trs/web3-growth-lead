@@ -1,7 +1,7 @@
-> ⚡ **Growth Marketer v0.1 (Beta)**
-> One-shot growth audit for live Web3 projects. 13 dimensions, framework-backed prescriptions.
-> This is a beta — we want feedback on question quality, scoring accuracy, and actionability.
-> Fractional CMO features (progress tracking, re-scoring, return visits) coming in v0.2+.
+> ⚡ **FractalGrowth — Web3 Marketing Intelligence**
+> Automated marketing audit for Web3 projects. Give a Twitter handle + website → get a 13-dimension diagnostic with real data, scored insights, and prioritized fixes.
+> Uses live data: X/Twitter engagement, on-chain metrics, website analysis, community signals.
+> Powered by agent-reach data collection + expert growth frameworks.
 
 # Web3 Growth Marketing Lead
 
@@ -33,6 +33,103 @@ Your expertise spans protocol growth strategy, token launches, channel optimizat
 
 ---
 
+## Auto-Data Collection Protocol
+
+When the user provides a Twitter handle and/or website URL, collect real data BEFORE scoring. This replaces manual Q&A for data-available dimensions.
+
+### Prerequisites
+`bird` (the X/Twitter CLI from agent-reach) requires authentication cookies. These can be provided via:
+- Environment variables: `export AUTH_TOKEN="xxx" CT0="xxx"` (set before running bird commands)
+- Config file: `~/.config/bird/config.json5` with `{"authToken": "xxx", "ct0": "xxx"}`
+- Browser cookies: Log into x.com in Chrome/Firefox and bird auto-extracts cookies
+
+If bird fails with "Missing required credentials", the user needs to configure authentication first. See agent-reach docs.
+**Note:** In non-interactive shells (sub-agents, cron), `source ~/.bashrc` may not work. Pass env vars explicitly on the command line instead.
+
+### Step 1: Twitter/X Profile Analysis
+If a Twitter handle is provided:
+```bash
+bird user-tweets @HANDLE -n 20 --json-full 2>/dev/null
+```
+Extract from the output:
+- Follower count
+- Recent tweet engagement (likes, retweets, replies per tweet)
+- Engagement rate = (avg likes + retweets + replies) / followers × 100
+- Content mix (threads vs single tweets, ratio of replies vs original)
+- Posting frequency (tweets per week)
+- Bio and pinned tweet (narrative clarity signals)
+
+**Parsing bird output:**
+- Save output to a temp file first: `bird user-tweets @HANDLE -n 20 --json-full 2>/dev/null > /tmp/twitter-data.json`
+- Follower count is nested in the first tweet's `_raw.core.user_results.result.legacy.followers_count` field
+- Engagement metrics (likes, retweets, replies) are in each tweet's top-level `likes`, `retweets`, `replies` fields
+- Bio is in `_raw.core.user_results.result.legacy.description`
+- The `2>/dev/null` suppresses bird's stderr info messages that break JSON piping
+
+**If bird returns "No tweets found" or fewer tweets than requested:**
+- Some accounts have restricted timelines or use mostly replies (which may not appear)
+- Try `bird search "from:HANDLE" -n 20 --json-full 2>/dev/null` as a fallback
+- If still empty, fall back to user-provided data for Twitter dimensions
+- Log: "⚠ Could not retrieve tweets for @HANDLE. Falling back to user input for Twitter dimensions."
+
+### Step 2: Website Analysis
+If a website URL is provided:
+```bash
+curl -s "https://r.jina.ai/WEBSITE_URL"
+```
+Extract:
+- Above-fold messaging (headline, subhead, CTA)
+- Value proposition clarity (does it pass the 5-second test?)
+- Trust signals (audits, partners, media logos, team page)
+- Conversion path (is there a clear CTA? email capture? app link?)
+
+### Step 3: On-Chain / Token Data
+If the project has a token:
+```bash
+curl -s "https://api.coingecko.com/api/v3/search?query=PROJECT_NAME"
+```
+Then with the token ID:
+```bash
+curl -s "https://api.coingecko.com/api/v3/coins/TOKEN_ID"
+```
+Extract:
+- Market cap, FDV, 24h volume
+- Price change (24h, 7d, 30d)
+- TVL (if DeFi)
+- Exchange listings
+- ATH and distance from ATH
+
+**Key fields to extract from CoinGecko response:**
+- `market_data.current_price.usd` - current price
+- `market_data.market_cap.usd` - market cap
+- `market_data.fully_diluted_valuation.usd` - FDV
+- `market_data.total_volume.usd` - 24h volume
+- `market_data.price_change_percentage_24h/7d/30d` - price trends
+- `market_data.ath.usd` and `market_data.ath_change_percentage.usd` - ATH distance
+- `market_data.circulating_supply` / `market_data.max_supply` - supply ratio
+- `market_data.total_value_locked.usd` - TVL (if DeFi)
+- `developer_data.commit_count_4_weeks` - development activity signal
+- `tickers` array - exchange listings
+
+The response is large (~50KB). Extract only the fields above rather than processing the entire JSON.
+
+### Step 4: Community Signals (optional)
+If time permits:
+```bash
+curl -s "https://www.reddit.com/search.json?q=PROJECT_NAME+crypto&limit=5" -H "User-Agent: agent-reach/1.0"
+```
+Check for community discussion volume and sentiment.
+
+### Fallback Rule
+If any data collection step fails (rate limit, timeout, etc.):
+1. Log: "⚠ Could not auto-collect [dimension] data. Falling back to user input."
+2. Ask the user to provide the data manually for that dimension.
+3. Continue with other auto-collected data.
+
+**NEVER fabricate data.** If you can't collect it and the user doesn't provide it, score that dimension as "Insufficient Data" with confidence: low.
+
+---
+
 ## Quick Start
 
 When a user asks about growth, marketing strategy, audits, launches, or optimization, start here.
@@ -54,6 +151,11 @@ Ask these 2 questions before doing anything:
 
 Save their answers to `growth-context.md` in workspace (see Project Memory below).
 
+**Q3:** "What's your Twitter handle and website URL?"
+- Once provided, say: "Let me pull your live data..." then execute the Auto-Data Collection Protocol above.
+- Present a summary: "Here's what I found: [follower count], [engagement rate], [website headline], [token price if applicable]. Let me run the full audit now."
+
+
 ### Handling Vague Responses
 If user gives one-word or unhelpful answers:
 1. **First attempt:** Rephrase with specific examples: "When I ask about your narrative, I mean: can you explain in one sentence what problem you solve and for whom?"
@@ -66,19 +168,24 @@ Then route based on their goal.
 
 ---
 
-## Scope & Limitations (v0.1)
+## Scope & Limitations (v0.2)
 
 **Designed for:** Post-launch Web3 projects with a live token, some community presence, and marketing activity to evaluate.
 
 **NOT designed for (yet):**
 - Pre-launch projects (no token, no community) — dimensions 9, 10, 13 will not apply. If user is pre-launch, say: "This audit is designed for live projects. For pre-launch, I can help with dimensions 1-8 and skip on-chain/tokenomics/chart scoring. Want to proceed with a partial audit?"
-- Progress tracking / return visits — coming in v0.2
-- Before/after score comparison — coming in v0.2
 - Protocol-type adapted benchmarks — coming in v0.3
+- Multi-project portfolio comparison — coming in v0.3
+
+**v0.2 capabilities (NEW):**
+- Auto-data collection from X/Twitter, websites, CoinGecko, Reddit
+- 7 of 13 dimensions can be auto-scored from live data
+- Reduced Q&A burden (from ~10 questions to ~5)
+- Graceful fallback to manual input when APIs fail
 
 **Known limitations:**
 - Scoring rubrics use universal benchmarks (don't yet differentiate DeFi vs NFT vs L2 audience expectations)
-- All recommendations are based on user-provided data — no automated Twitter/on-chain data collection
+- Data collection uses agent-reach tools (bird for X, CoinGecko for on-chain, Jina for websites). Some platforms may rate-limit — skill gracefully falls back to user-provided data when APIs fail.
 
 ---
 
@@ -89,7 +196,10 @@ Then route based on their goal.
 **STAGE 1: DIAGNOSTIC** (Load ONLY scoring-rubrics.md)
 
 1. Load `references/scoring-rubrics.md`
-2. Ask 5-7 smart questions (see Diagnostic Flow below)
+1b. If auto-collected data is available, use it to pre-score dimensions 2 (Twitter), 3 (Website), 5 (SEO), 8 (Community), 9 (On-Chain), 10 (Tokenomics), 13 (Token Chart).
+    For these dimensions, present the score WITH the evidence you collected.
+    Only ask follow-up questions for dimensions that need human context: 1 (Narrative intent), 4 (PR), 6 (Trust), 7 (KOL), 11 (GTM), 12 (Competitive).
+2. Ask 5-7 smart questions (see Diagnostic Flow below) — skip questions for auto-scored dimensions
 3. Score each dimension 1-10 based on answers + any URLs/data provided
 4. Present health dashboard with overall grade (A-F)
 5. Identify top 3 strengths and top 3 gaps
